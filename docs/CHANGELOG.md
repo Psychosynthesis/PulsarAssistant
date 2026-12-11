@@ -5,7 +5,13 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [0.9.7] - 2026-11-22
+## [0.9.8] - 2026-12-11
+
+- Allow the built-in `git` tool to run in an in-project `cwd` for nested repositories.
+- Manual context compaction retains the latest 10 tool calls and their results, including complete groups at the boundary.
+- Assign missing tool call IDs before saving and executing calls to keep results associated with their requests.
+
+## [0.9.7] - 2026-12-11
 
 - **More forgiving `write_diff` selectors**: `startLine`/`endLine` both equal
   to `0` are now ignored (with a note telling the model line numbers are

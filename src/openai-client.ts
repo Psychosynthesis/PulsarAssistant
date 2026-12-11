@@ -1116,9 +1116,8 @@ export class OpenAiResponsesClient implements ChatClient {
             const pending = pendingCalls.get(itemId);
             pendingCalls.delete(itemId);
             const callId = typeof record.call_id === "string" ? record.call_id : pending?.callId;
-            if (!callId) throw new Error("Responses API function call is missing call_id.");
             calls.push({
-              id: callId,
+              id: callId ?? "",
               type: "function",
               function: {
                 name: name || pending?.name || "",
@@ -1145,7 +1144,6 @@ export class OpenAiResponsesClient implements ChatClient {
 
     for (const call of pendingCalls.values()) {
       if (call.name) {
-        if (!call.callId) throw new Error("Responses API function call is missing call_id.");
         calls.push({
           id: call.callId,
           type: "function",

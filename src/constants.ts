@@ -21,6 +21,7 @@ export const DEFAULT_AUTO_PIN_THRESHOLD = 3;
  * Set to 0 to disable automatic compaction.
  */
 export const TOOL_OUTPUT_COMPACT_INTERVAL = 160;
+export const MANUAL_COMPACT_KEEP_TOOL_CALLS = 10;
 
 export const HOST_CONTEXT_START = "<pulsar-assistant-host-context>";
 export const HOST_CONTEXT_END = "</pulsar-assistant-host-context>";

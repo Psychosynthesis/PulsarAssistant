@@ -273,9 +273,13 @@ Context limits are resolved in order of priority:
 
 The bar turns yellow above 70% and red above 90%.
 
+### Git in nested repositories
+
+The built-in agent's `git` tool accepts an optional `cwd`, relative to the project root or an absolute path inside it. It defaults to the project root. For example, `{"command":"status","cwd":"repo-a"}` runs Git in `repo-a`. Paths outside the project, including symlinks pointing outside, are rejected; Git's repository discovery still applies.
+
 ### Compacting conversation context
 
-To save tokens on long multi-turn conversations, click the **Compact conversation context** button (`icon-fold`) in the header right controls. This replaces bulky historical outputs from previous tool invocations (`read_file`, `list_dir`, `find_files`, `get_file_structure`, `git`, `write_file`, etc.) with compact summaries, immediately reducing context window consumption for follow-up prompts.
+To save tokens on long conversations, click **Compact conversation context** (`icon-fold`) in the header. Manual compaction removes older tool calls and their results while retaining the latest 10 calls and their results. If the boundary falls inside a group of calls, the entire group is retained. During a running turn, compaction takes effect before the next API request. Automatic output compaction is configured separately.
 
 ### Pinned files
 

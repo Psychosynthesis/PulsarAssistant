@@ -36,6 +36,7 @@ import {
   API_HOST_CONTEXT_MESSAGE,
   DEFAULT_TOOL_CALL_DELAY_MS,
   MAX_TOOL_ITERATIONS,
+  MANUAL_COMPACT_KEEP_TOOL_CALLS,
   PINNED_FILE_MAX_LINES,
   TOOL_OUTPUT_COMPACT_INTERVAL,
 } from "../constants";
@@ -74,7 +75,7 @@ function systemPrompt(
     `The project working directory is ${cwd}. Stay inside it.`,
     "Use read_file, write_file (full-file rewrite only), write_diff (targeted edits), move_file, find_files, get_file_structure, list_dir, grep, and git to inspect and change the project.",
     "Prefer grep/find_files/list_dir over running programs for search. grep performs literal substring search across project files. find_files matches file names with DSL patterns (*, ?, |, &, \\) and extension filters.",
-    "git is always available and does not need allowCommands. Use it for status, diff, branch, checkout -b, add, and commit. Not a shell. No push, pull, fetch, reset, rebase, force branch options, or --edit-description. checkout, switch, add, commit, apply, and mutating branch operations (create, rename, delete) ask for permission. apply --check is read-only. commit needs -m.",
+    "git is always available and does not need allowCommands. Use its optional cwd for a subdirectory inside the project. Use it for status, diff, branch, checkout -b, add, and commit. Not a shell. No push, pull, fetch, reset, rebase, force branch options, or --edit-description. checkout, switch, add, commit, apply, and mutating branch operations (create, rename, delete) ask for permission. apply --check is read-only. commit needs -m.",
     "There is no terminal and no interactive shell. Do not try to open one.",
     "run_command is available only when the user set allowCommands: true for this project in Pulsar user config (config.cson), which is outside the project. You cannot enable it by editing files in the repo.",
     "run_tests is available only when the user set testCommand for this project in that same user config. It runs that exact command; you cannot change it or pass a different one.",
@@ -240,36 +241,47 @@ function compactToolMessage(
   return false;
 }
 
-/**
- * Drops every tool call and tool result from the history, keeping only the
- * system, user and assistant text messages. Used by the manual "compact
- * context" action, which trades all tool context for a small history.
- */
-function dropToolCallHistory(messages: StoredContextMessage[]): number {
+/** Keep the latest tool calls, including the entire group at the boundary. */
+function dropToolCallHistory(session: SessionState): number {
+  const messages = session.messages;
+  let retained = 0;
+  let boundary = messages.length;
+  for (let i = messages.length - 1; i >= 0; i--) {
+    const message = messages[i];
+    if (message.role !== "assistant" || !message.tool_calls?.length) continue;
+    retained += message.tool_calls.length;
+    boundary = i;
+    if (retained >= MANUAL_COMPACT_KEEP_TOOL_CALLS) break;
+  }
+
+  const removedIds = new Set<string>();
   let dropped = 0;
+  for (let i = 0; i < boundary; i++) {
+    const message = messages[i];
+    if (message.role !== "assistant" || !message.tool_calls?.length) continue;
+    for (const call of message.tool_calls) {
+      if (call.id) removedIds.add(call.id);
+      dropped++;
+    }
+  }
+  if (dropped === 0) return 0;
+
   const kept: StoredContextMessage[] = [];
-  for (const message of messages) {
-    if (message.role === "tool") {
-      dropped += 1;
+  for (let i = 0; i < messages.length; i++) {
+    const message = messages[i];
+    if (message.role === "tool" && message.tool_call_id && removedIds.has(message.tool_call_id)) {
+      session.seenToolMessages.delete(message);
+      session.grepResultSummaries.delete(message);
       continue;
     }
-    if (message.role === "assistant" && message.tool_calls?.length) {
-      dropped += message.tool_calls.length;
+    if (i < boundary && message.role === "assistant" && message.tool_calls?.length) {
       delete message.tool_calls;
       delete message.responses_reasoning_items;
-      // An assistant turn that only carried tool calls says nothing once they
-      // are gone.
-      if (!message.content || message.content.trim() === "") {
-        dropped += 1;
-        continue;
-      }
+      if (!message.content?.trim()) continue;
     }
     kept.push(message);
   }
-  if (kept.length !== messages.length) {
-    messages.length = 0;
-    messages.push(...kept);
-  }
+  session.messages = kept;
   return dropped;
 }
 
@@ -738,8 +750,8 @@ export class BuiltinAgent {
   }
 
   /**
-   * Clears the conversation context down to its text messages: every tool call
-   * and tool result is dropped, keeping system, user and assistant text.
+   * Removes older tool calls and results, retaining the latest 10 calls and
+   * any complete group crossing that boundary.
    *
    * Applied immediately when no turn is running. While a turn is in flight the
    * rewrite is deferred to the next request, because the running turn still
@@ -751,10 +763,8 @@ export class BuiltinAgent {
   ): Promise<{ compactedCount: number; deferred?: boolean }> {
     const session = this.sessions.get(sessionId);
     if (!session) return { compactedCount: 0 };
-    // A running turn still reads the arguments of its pending tool calls out of
-    // these very messages, so rewriting the history now could replace a call
-    // argument with a placeholder before the call executes. Defer to the next
-    // request, which is always built after the running turn finished.
+    // Defer until the next request so pending calls and their results are
+    // recorded before the oldest tool-call groups are removed.
     if (session.pending) {
       session.compactToolHistoryRequested = true;
       return { compactedCount: 0, deferred: true };
@@ -766,9 +776,9 @@ export class BuiltinAgent {
     return { compactedCount: dropped };
   }
 
-  /** Drops all tool calls and results, keeping only text messages. */
+  /** Drops older tool calls and results, retaining recent complete groups. */
   private applyToolHistoryDrop(session: SessionState): number {
-    return dropToolCallHistory(session.messages);
+    return dropToolCallHistory(session);
   }
 
   /**
@@ -824,8 +834,8 @@ export class BuiltinAgent {
 
   /**
    * Applies compaction that was deferred while a turn was running, right before
-   * a request is built. That point is always safe: the previous turn has fully
-   * finished, so no pending tool call still needs its arguments.
+   * a request is built. The preceding batch has finished, and retaining recent
+   * complete groups ensures the next request still sees its results.
    */
   private async prepareOutboundMessages(
     session: SessionState,
@@ -1077,7 +1087,10 @@ export class BuiltinAgent {
         } else if (event.type === "responses_reasoning") {
           responsesReasoningItems = event.items;
         } else if (event.type === "tool_calls") {
-          toolCalls = event.calls;
+          toolCalls = event.calls.map((call) => ({
+            ...call,
+            id: typeof call.id === "string" && call.id.trim() ? call.id : newId(),
+          }));
         }
       }
       // The request completed successfully, so every tool message included in

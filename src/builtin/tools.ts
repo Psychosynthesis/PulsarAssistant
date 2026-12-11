@@ -280,7 +280,7 @@ export const TOOL_DEFINITIONS: ChatTool[] = [
     function: {
       name: "git",
       description:
-        "Run git in the project root. Always available; does not need allowCommands. Pass arguments after git, e.g. status, diff, branch, checkout -b topic, add -A, commit -m \"msg\". Not a shell. No push, pull, fetch, reset, rebase, force branch options, or --edit-description. checkout, switch, add, commit, apply, and mutating branch operations (create, rename, delete) ask for permission. apply --check is read-only. commit needs -m.",
+        "Run git in the project root or an in-project cwd. Always available; does not need allowCommands. Pass arguments after git, e.g. status, diff, branch, checkout -b topic, add -A, commit -m \"msg\". Not a shell. No push, pull, fetch, reset, rebase, force branch options, or --edit-description. checkout, switch, add, commit, apply, and mutating branch operations (create, rename, delete) ask for permission. apply --check is read-only. commit needs -m.",
       parameters: {
         type: "object",
         additionalProperties: false,
@@ -289,6 +289,10 @@ export const TOOL_DEFINITIONS: ChatTool[] = [
             type: "string",
             description:
               'Arguments after git, e.g. status or checkout -b topic. You may include a leading "git".',
+          },
+          cwd: {
+            type: "string",
+            description: "Optional working directory inside the project, absolute or relative to the project root. Defaults to the project root.",
           },
         },
         required: ["command"],
@@ -545,6 +549,13 @@ function resolveToolPath(ctx: ToolExecutionContext, raw: string): string {
   return resolveInsideRoot(ctx.cwd, raw);
 }
 
+function gitWorkingDirectory(ctx: ToolExecutionContext, args: Record<string, unknown>): string {
+  if (args.cwd !== undefined && (typeof args.cwd !== "string" || args.cwd.length === 0)) {
+    throw new Error("git cwd must be a non-empty path string.");
+  }
+  return resolveToolPath(ctx, (args.cwd as string | undefined) ?? ".");
+}
+
 export function describeToolCall(
   name: string,
   rawArguments: string,
@@ -664,10 +675,12 @@ export function describeToolCall(
       const plan = planGitCommand(
         parseCommandLine(stringArg(args, "command") ?? ""),
       );
+      const gitCwd = gitWorkingDirectory(ctx, args);
+      const displayCwd = path.relative(ctx.cwd, gitCwd) || ".";
       return {
-        title: plan.title,
+        title: `${plan.title} (in ${displayCwd})`,
         kind: plan.needsPermission ? "execute" : "read",
-        rawInput: { command: plan.args.join(" ") },
+        rawInput: { command: plan.args.join(" "), cwd: gitCwd },
         needsPermission: plan.needsPermission,
       };
     }
@@ -1309,7 +1322,7 @@ async function gitTool(
     await runCapturedProcess({
       command: "git",
       args: plan.args,
-      cwd: ctx.cwd,
+      cwd: gitWorkingDirectory(ctx, args),
       signal: ctx.signal,
     }),
   );
