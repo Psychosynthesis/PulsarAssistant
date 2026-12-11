@@ -1,7 +1,7 @@
 {
   "name": "pulsar-assistant",
   "main": "./lib/main.js",
-  "version": "0.9.6",
+  "version": "0.9.7",
   "description": "Coding agent for Pulsar",
   "keywords": [ "acp", "agent", "ai", "assistant", "chatgpt", "gpt", "llm" ],
   "author": "Nick G.",
@@ -81,6 +81,22 @@
       "order": 2,
       "title": "HTTP(S) proxy",
       "description": "Optional proxy for all API requests. Format: http://HOST:PORT, https://HOST:PORT, or with credentials http://USER:PASS@HOST:PORT. Leave empty for a direct connection."
+    },
+    "proxyEnabled": {
+      "type": "boolean",
+      "default": true,
+      "order": 2,
+      "title": "Use proxy",
+      "description": "Enable or disable the HTTP(S) proxy without clearing its URL."
+    },
+    "timeoutMs": {
+      "type": "integer",
+      "default": 15000,
+      "minimum": 1000,
+      "maximum": 120000,
+      "order": 3,
+      "title": "Request timeout (ms)",
+      "description": "Connection timeout for proxied API requests (tunnel and TLS establishment)."
     },
     "sendHostContext": {
       "type": "boolean",

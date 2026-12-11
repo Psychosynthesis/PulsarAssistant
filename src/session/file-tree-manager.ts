@@ -188,6 +188,27 @@ export class ProjectFileTreeManager {
     return count;
   }
 
+  /** Resets the read counter for a single file and schedules a save. */
+  async resetReadCount(filePath: string): Promise<void> {
+    await this.ensureInitialized();
+    let rel: string;
+    try {
+      rel = toProjectRelativePath(this.projectRoot, filePath);
+    } catch {
+      return;
+    }
+    if (this.fileTree.resetReadCount(rel)) {
+      this.scheduleTreeSave();
+    }
+  }
+
+  /** Resets read counters for every indexed file and schedules a save. */
+  async resetAllReadCounts(): Promise<void> {
+    await this.ensureInitialized();
+    this.fileTree.resetAllReadCounts();
+    this.scheduleTreeSave();
+  }
+
   dispose(): void {
     if (this.fileTreeSubscription) {
       this.fileTreeSubscription.dispose();

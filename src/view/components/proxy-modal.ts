@@ -3,13 +3,21 @@ import { createElement } from "../utils";
 
 export type ProxyModalOptions = {
   currentUrl: string | null;
-  onSave: (url: string | null) => void;
+  proxyEnabled: boolean;
+  timeoutMs: number;
+  onSave: (data: {
+    url: string | null;
+    enabled: boolean;
+    timeoutMs: number;
+  }) => void;
 };
 
 export class ProxyModal {
   private panel: Panel | null = null;
   readonly element: HTMLElement;
   private input!: HTMLInputElement;
+  private enabledCheckbox!: HTMLInputElement;
+  private timeoutInput!: HTMLInputElement;
   private keydownHandler: (event: KeyboardEvent) => void;
 
   constructor(private readonly options: ProxyModalOptions) {
@@ -51,9 +59,19 @@ export class ProxyModal {
     this.element.remove();
   }
 
+  private parseTimeout(): number {
+    const raw = Number(this.timeoutInput.value);
+    if (!Number.isFinite(raw)) return this.options.timeoutMs;
+    return Math.min(120000, Math.max(1000, Math.trunc(raw)));
+  }
+
   private save(): void {
     const url = this.input.value.trim();
-    this.options.onSave(url.length > 0 ? url : null);
+    this.options.onSave({
+      url: url.length > 0 ? url : null,
+      enabled: this.enabledCheckbox.checked,
+      timeoutMs: this.parseTimeout(),
+    });
     this.close();
   }
 
@@ -85,6 +103,29 @@ export class ProxyModal {
     header.appendChild(closeBtn);
     this.element.appendChild(header);
 
+    const enableRow = createElement("div", {
+      class: "pulsar-assistant-proxy-enable-row",
+      style: {
+        display: "flex",
+        alignItems: "center",
+        gap: "8px",
+        marginBottom: "10px",
+      },
+    });
+    this.enabledCheckbox = createElement("input", {
+      id: "pulsar-assistant-proxy-enabled",
+      class: "input-checkbox",
+    });
+    this.enabledCheckbox.type = "checkbox";
+    this.enabledCheckbox.checked = this.options.proxyEnabled;
+    const enableLabel = createElement("label", {
+      class: "pulsar-assistant-proxy-enable-label",
+    });
+    enableLabel.htmlFor = "pulsar-assistant-proxy-enabled";
+    enableLabel.textContent = "Use proxy";
+    enableRow.appendChild(this.enabledCheckbox);
+    enableRow.appendChild(enableLabel);
+
     const label = createElement("label", {
       class: "pulsar-assistant-proxy-label",
       style: { display: "block", marginBottom: "6px" },
@@ -112,6 +153,34 @@ export class ProxyModal {
       }
     });
 
+    const timeoutLabel = createElement("label", {
+      class: "pulsar-assistant-proxy-timeout-label",
+      style: { display: "block", marginTop: "12px", marginBottom: "6px" },
+    });
+    timeoutLabel.textContent = "Connection timeout (ms)";
+    timeoutLabel.htmlFor = "pulsar-assistant-proxy-timeout-input";
+
+    this.timeoutInput = createElement("input", {
+      id: "pulsar-assistant-proxy-timeout-input",
+      class: [
+        "input-text",
+        "native-key-bindings",
+        "pulsar-assistant-proxy-timeout-input",
+      ],
+      style: { width: "160px" },
+    });
+    this.timeoutInput.type = "number";
+    this.timeoutInput.min = "1000";
+    this.timeoutInput.max = "120000";
+    this.timeoutInput.step = "1000";
+    this.timeoutInput.value = String(this.options.timeoutMs);
+    this.timeoutInput.addEventListener("keydown", (event) => {
+      if (event.key === "Enter") {
+        event.preventDefault();
+        this.save();
+      }
+    });
+
     const hint = createElement("div", {
       class: "pulsar-assistant-proxy-hint",
       style: {
@@ -121,7 +190,12 @@ export class ProxyModal {
       },
     });
     hint.textContent =
-      "http:// or https://, optionally with credentials (http://USER:PASS@HOST:PORT). Leave empty for a direct connection.";
+      "http:// or https://, optionally with credentials (http://USER:PASS@HOST:PORT). Disabling keeps the URL but bypasses the proxy.";
+
+    this.enabledCheckbox.addEventListener("change", () => {
+      this.input.disabled = !this.enabledCheckbox.checked;
+    });
+    this.input.disabled = !this.enabledCheckbox.checked;
 
     const actions = createElement("div", {
       class: "pulsar-assistant-modal-actions",
@@ -146,8 +220,11 @@ export class ProxyModal {
     actions.appendChild(cancelBtn);
     actions.appendChild(saveBtn);
 
+    this.element.appendChild(enableRow);
     this.element.appendChild(label);
     this.element.appendChild(this.input);
+    this.element.appendChild(timeoutLabel);
+    this.element.appendChild(this.timeoutInput);
     this.element.appendChild(hint);
     this.element.appendChild(actions);
   }

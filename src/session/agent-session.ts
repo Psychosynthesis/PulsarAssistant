@@ -153,7 +153,7 @@ export class AgentSession {
     if (this.pinnedFiles.length >= PINNED_FILES_LIMIT) {
       // Make room by evicting the least-read auto-pin. Manual pins are
       // permanent and never evicted by the automatic pin system.
-      if (!this.evictLeastReadAutoPin()) {
+      if (!(await this.evictLeastReadAutoPin())) {
         throw new Error(
           `Cannot pin more than ${PINNED_FILES_LIMIT} files to context.`,
         );
@@ -172,9 +172,7 @@ export class AgentSession {
   async unpinFile(filePath: string): Promise<boolean> {
     await this.pinnedReady;
     const rel = toProjectRelativePath(this.projectRoot, filePath);
-    const index = this.pinnedFiles.findIndex((entry) => entry.path === rel);
-    if (index === -1) return false;
-    this.pinnedFiles.splice(index, 1);
+    if (!(await this.removePinnedEntryAndReset(rel))) return false;
     await this.persistPinnedFiles();
     await this.refreshPinnedTokensEstimate();
     this.emit({ type: "pinned-files-changed", files: this.getPinnedFiles() });
@@ -235,10 +233,19 @@ export class AgentSession {
     return true;
   }
 
-  private evictLeastReadAutoPin(): boolean {
+  /** Removes a pinned entry and resets its read counter to avoid instant re-pin. */
+  private async removePinnedEntryAndReset(relPath: string): Promise<boolean> {
+    if (!this.removePinnedEntry(relPath)) return false;
+    await this.fileTreeManager.resetReadCount(
+      path.resolve(this.projectRoot, relPath),
+    );
+    return true;
+  }
+
+  private async evictLeastReadAutoPin(): Promise<boolean> {
     const victim = this.leastReadAutoPin();
     if (!victim) return false;
-    return this.removePinnedEntry(victim.path);
+    return this.removePinnedEntryAndReset(victim.path);
   }
 
   private async autoPinFile(relPath: string, readCount: number): Promise<void> {
@@ -247,7 +254,7 @@ export class AgentSession {
       if (!victim) return;
       // Only replace the least-read auto-pin when the new file is read more.
       if (this.readCountOf(victim.path) >= readCount) return;
-      this.removePinnedEntry(victim.path);
+      await this.removePinnedEntryAndReset(victim.path);
     }
     this.pinnedFiles.push({ path: relPath, manual: false });
     await this.persistPinnedFiles();
@@ -372,8 +379,21 @@ export class AgentSession {
 
     const cwd = await this.editor.resolveSessionCwd(this.projectRoot);
 
-    const resolveProxyUrl = (): string | null | undefined =>
-      this.editor.getProjectConfig<string>("pulsar-assistant.proxyUrl") ||
+    const resolveProxyUrl = (): string | null | undefined => {
+      if (
+        this.editor.getProjectConfig<boolean>("pulsar-assistant.proxyEnabled") ===
+        false
+      ) {
+        return undefined;
+      }
+      return (
+        this.editor.getProjectConfig<string>("pulsar-assistant.proxyUrl") ||
+        undefined
+      );
+    };
+
+    const resolveTimeoutMs = (): number | null | undefined =>
+      this.editor.getProjectConfig<number>("pulsar-assistant.timeoutMs") ||
       undefined;
 
     if (target.kind === "openai") {
@@ -385,6 +405,7 @@ export class AgentSession {
         (event: AgentEvent) => this.handleBackendEvent(event),
         this,
         resolveProxyUrl,
+        resolveTimeoutMs,
       );
     } else if (target.kind === "cursor") {
       this.backend = new CursorBackend(
@@ -407,6 +428,7 @@ export class AgentSession {
 
     if (!this.backend) throw new Error("Backend failed to initialize.");
     await this.fileTreeManager.ensureInitialized();
+    await this.fileTreeManager.resetAllReadCounts();
     await this.backend.start(cwd);
     const modelId = this.backend.currentModel?.() ?? this.currentModel;
     this.rememberSessionModel(modelId);

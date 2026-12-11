@@ -28,6 +28,7 @@ export class BuiltinBackend implements AgentBackend {
     private readonly emit: (event: AgentEvent) => void,
     private readonly pinnedStore?: PinnedFilesStore,
     private readonly resolveProxyUrl?: () => string | null | undefined,
+    private readonly resolveTimeoutMs?: () => number | null | undefined,
   ) {}
 
   async start(cwd: string): Promise<BackendInitResult> {
@@ -45,7 +46,7 @@ export class BuiltinBackend implements AgentBackend {
         this.editor.getProjectConfig<boolean>("pulsar-assistant.includeReasoning") !==
         false,
       this.resolveProxyUrl
-        ? createProxyFetch(this.resolveProxyUrl)
+        ? createProxyFetch(this.resolveProxyUrl, this.resolveTimeoutMs)
         : undefined,
     );
     this.builtin = builtin;
@@ -312,6 +313,9 @@ export class BuiltinBackend implements AgentBackend {
       },
       onThought: (thought: string) => {
         this.emit({ type: "thought", text: thought });
+      },
+      onConnectionStatus: (status, attempt) => {
+        this.emit({ type: "connection-status", status, attempt });
       },
     };
   }

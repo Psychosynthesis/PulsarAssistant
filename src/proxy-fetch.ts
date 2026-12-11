@@ -26,8 +26,7 @@ export type ProxyConfig = {
   password?: string;
 };
 
-const TUNNEL_TIMEOUT_MS = 15000;
-const TLS_TIMEOUT_MS = 15000;
+const DEFAULT_TIMEOUT_MS = 15000;
 
 function stripBrackets(hostname: string): string {
   return hostname.replace(/^\[|\]$/g, "");
@@ -164,6 +163,7 @@ function targetPort(url: URL): number {
  */
 export function createProxyFetch(
   resolveProxyUrl?: () => string | null | undefined,
+  resolveTimeoutMs?: () => number | null | undefined,
 ): typeof fetch {
   const nativeFetch = (
     ...args: Parameters<typeof fetch>
@@ -185,7 +185,8 @@ export function createProxyFetch(
         ),
       );
     }
-    return proxyFetch(input, init, proxy);
+    const timeoutMs = resolveTimeoutMs?.() ?? DEFAULT_TIMEOUT_MS;
+    return proxyFetch(input, init, proxy, timeoutMs);
   };
 }
 
@@ -193,6 +194,7 @@ async function proxyFetch(
   input: Parameters<typeof fetch>[0],
   init: RequestInit | undefined,
   proxy: ProxyConfig,
+  timeoutMs: number,
 ): Promise<Response> {
   const req = normalizeRequest(input, init);
   if (req.url.protocol !== "http:" && req.url.protocol !== "https:") {
@@ -208,8 +210,8 @@ async function proxyFetch(
     // CONNECT request-target must include the destination port, even when it
     // is the scheme default (RFC 9112 §3.2.3).
     const authority = `${req.url.hostname}:${targetPort(req.url)}`;
-    const tunnel = await openTunnel(proxy, authority, req.signal);
-    const socket = await wrapTls(tunnel, req.url.hostname, req.signal);
+    const tunnel = await openTunnel(proxy, authority, req.signal, timeoutMs);
+    const socket = await wrapTls(tunnel, req.url.hostname, req.signal, timeoutMs);
     return requestOverSocket(socket, req, targetPort(req.url));
   }
   return requestAbsoluteForm(req, proxy);
@@ -241,6 +243,7 @@ function openTunnel(
   proxy: ProxyConfig,
   authority: string,
   signal: AbortSignal | undefined,
+  timeoutMs: number,
 ): Promise<net.Socket> {
   const auth = proxyAuthorizationHeader(proxy);
 
@@ -347,7 +350,7 @@ function openTunnel(
           `Timed out establishing the proxy tunnel via ${proxy.host}:${proxy.port}.`,
         ),
       );
-    }, TUNNEL_TIMEOUT_MS);
+    }, timeoutMs);
 
     removeAbort = abortWhen(signal, () => {
       onError(new Error("Aborted"));
@@ -365,6 +368,7 @@ function wrapTls(
   socket: net.Socket,
   servername: string,
   signal: AbortSignal | undefined,
+  timeoutMs: number,
 ): Promise<tls.TLSSocket> {
   return new Promise<tls.TLSSocket>((resolve, reject) => {
     let settled = false;
@@ -409,7 +413,7 @@ function wrapTls(
       tlsSocket.destroy(
         new Error(`Timed out establishing TLS to ${hostname}.`),
       );
-    }, TLS_TIMEOUT_MS);
+    }, timeoutMs);
 
     tlsSocket.once("secureConnect", onSecure);
     tlsSocket.once("error", onError);

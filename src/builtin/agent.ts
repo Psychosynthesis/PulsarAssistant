@@ -1,4 +1,5 @@
 import { randomBytes } from "crypto";
+import * as fs from "fs";
 import * as path from "path";
 import * as acp from "@agentclientprotocol/sdk";
 import {
@@ -425,6 +426,10 @@ export class BuiltinAgent {
       baseUrl: target.baseUrl,
       apiKey: target.apiKey,
       stream: target.stream,
+      onNetworkStatus: (
+        status: "connecting" | "reconnecting" | "connected",
+        attempt?: number,
+      ) => this.conn.onConnectionStatus?.(status, attempt),
       ...(fetchImpl ? { fetch: fetchImpl } : {}),
     };
     if (target.apiFormat === "responses") {
@@ -872,6 +877,12 @@ export class BuiltinAgent {
             path: absolute,
           });
           content = read.content;
+          // Editor-backed reads can come back empty while the file still has
+          // content on disk (stale buffer / loading race). Fall back to a
+          // plain disk read so the pinned block never ships an empty body.
+          if (content.length === 0) {
+            content = await fs.promises.readFile(absolute, "utf8");
+          }
         } catch (error) {
           content = `[pinned file unavailable: ${
             error instanceof Error ? error.message : String(error)

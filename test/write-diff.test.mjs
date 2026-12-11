@@ -64,6 +64,25 @@ test("write_diff: rejects invalid or out-of-bounds ranges without writing", asyn
   assert.equal(state.getWrites(), 0);
 });
 
+test("write_diff: empty search is forgiven only when a line range remains", async () => {
+  const state = makeContext();
+  // No usable line range: an empty search is an error, not a silent no-op.
+  await assert.rejects(
+    state.edit({ search: "", replace: "X" }),
+    /search.*empty/i,
+  );
+  await assert.rejects(
+    state.edit({ startLine: 0, endLine: 0, search: "", replace: "X" }),
+    /search.*empty/i,
+  );
+  assert.equal(state.getText(), "alpha\nbeta\ngamma\n");
+  assert.equal(state.getWrites(), 0);
+
+  // With a valid line range the empty search is ignored and line mode applies.
+  await state.edit({ startLine: 2, search: "", replace: "B" });
+  assert.equal(state.getText(), "alpha\nB\ngamma\n");
+});
+
 test("write_diff: requires a replacement but permits an explicit empty deletion", async () => {
   const state = makeContext();
   await assert.rejects(state.edit({ search: "beta" }), /requires.*replace/i);

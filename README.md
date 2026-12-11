@@ -190,12 +190,15 @@ To route all API requests through a proxy, set the global package setting
 "*":
   "pulsar-assistant":
     proxyUrl: "https://USER:PASS@proxy.example.com:8080"
+    proxyEnabled: true
+    timeoutMs: 15000
 ```
 
 `http://` and `https://` proxies are supported, with optional credentials in the
-URL. Leave the value empty for a direct connection. HTTPS destinations are
-tunnelled with a hand-written `CONNECT` exchange; plain-HTTP destinations are
-sent in absolute-form to the proxy.
+URL. Leave the value empty for a direct connection. `proxyEnabled` toggles the
+proxy off without erasing `proxyUrl`; `timeoutMs` bounds the proxy tunnel/TLS
+establishment. HTTPS destinations are tunnelled with a hand-written `CONNECT`
+exchange; plain-HTTP destinations are sent in absolute-form to the proxy.
 
 Use `https://` when the proxy itself speaks TLS on its port, and `http://` when
 it is a plain HTTP proxy that merely tunnels HTTPS destinations via `CONNECT`

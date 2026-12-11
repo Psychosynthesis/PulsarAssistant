@@ -5,6 +5,28 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.9.7] - 2026-11-22
+
+- **More forgiving `write_diff` selectors**: `startLine`/`endLine` both equal
+  to `0` are now ignored (with a note telling the model line numbers are
+  1-based), and an empty `search` is ignored only when a valid `startLine`
+  range remains — otherwise it is rejected as an error. Either way the tool
+  applies the remaining mode instead of failing on the degenerate selector.
+- **Proxy enable toggle & timeout**: the proxy modal gains a **Use proxy**
+  checkbox that disables the proxy without erasing its URL, plus a
+  **Connection timeout (ms)** setting (`timeoutMs`) that controls the proxy
+  tunnel/TLS establishment timeout.
+- **Network retries**: OpenAI-compatible requests now retry up to 3 times on
+  network failures (connection refused, timeout, dropped connection) with a
+  growing backoff (500ms / 1.5s / 4.5s), then surface the error. HTTP errors
+  and user cancellations are not retried.
+- **Connect / Reconnect status**: the status-bar tile and composer status now
+  show `Connect…` / `Reconnect (n/3)…` during connection attempts instead of a
+  plain `Working…`, so transient proxy glitches are visible.
+- **Auto-pin read counters reset**: unpinning a file (or evicting an auto-pin)
+  now resets its read counter, and read counters are cleared when a session
+  starts, so a single read after unpin no longer instantly re-pins the file.
+
 ## [0.9.6] - 2026-11-22
 
 - **Provider balance indicator**: displays `Баланс: ...` next to the

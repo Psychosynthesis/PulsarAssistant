@@ -80,6 +80,7 @@ export type OpenAiClientOptions = {
   // When true (or when the resolver returns true), stream_options: { include_usage: true }
   // is added to streaming Chat Completions requests so providers return token usage.
   includeUsage?: boolean | (() => boolean);
+  onNetworkStatus?: NetworkStatusListener;
 };
 
 export type OpenAiResponsesClientOptions = {
@@ -88,6 +89,7 @@ export type OpenAiResponsesClientOptions = {
   stream?: boolean;
   fetch?: typeof fetch;
   includeReasoning?: boolean | (() => boolean);
+  onNetworkStatus?: NetworkStatusListener;
 };
 
 /**
@@ -332,6 +334,64 @@ function boundFetch(
   return globalThis.fetch(...args);
 }
 
+export type NetworkStatus = "connecting" | "reconnecting" | "connected";
+export type NetworkStatusListener = (
+  status: NetworkStatus,
+  attempt?: number,
+) => void;
+
+const NETWORK_RETRY_MAX = 3;
+const NETWORK_RETRY_BACKOFF_MS = [500, 1500, 4500];
+
+function isAbortError(error: unknown, signal?: AbortSignal | null): boolean {
+  if (signal?.aborted) return true;
+  if (error instanceof Error) {
+    return error.name === "AbortError" || error.message === "Aborted";
+  }
+  return false;
+}
+
+function sleep(ms: number): Promise<void> {
+  return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
+/**
+ * Retries the underlying fetch on network errors only (fetch rejects only on
+ * network/abort, never on HTTP status). Aborts and HTTP errors pass through
+ * untouched. Up to NETWORK_RETRY_MAX retries run with a growing backoff, and
+ * the listener is notified so the UI can show Connect / Reconnect state.
+ */
+function withNetworkRetry(
+  fetchImpl: typeof fetch,
+  onStatus?: NetworkStatusListener,
+): typeof fetch {
+  return async (input, init) => {
+    let lastError: unknown;
+    for (let attempt = 0; attempt <= NETWORK_RETRY_MAX; attempt += 1) {
+      if (attempt === 0) {
+        onStatus?.("connecting");
+      } else {
+        onStatus?.("reconnecting", attempt);
+        const backoff =
+          NETWORK_RETRY_BACKOFF_MS[attempt - 1] ??
+          NETWORK_RETRY_BACKOFF_MS[NETWORK_RETRY_BACKOFF_MS.length - 1];
+        await sleep(backoff);
+      }
+      try {
+        const response = await fetchImpl(input, init);
+        onStatus?.("connected");
+        return response;
+      } catch (error) {
+        lastError = error;
+        if (isAbortError(error, init?.signal)) {
+          throw error;
+        }
+      }
+    }
+    throw lastError;
+  };
+}
+
 function utf8ByteLength(text: string): number {
   return new TextEncoder().encode(text).length;
 }
@@ -425,7 +485,10 @@ export class OpenAiChatClient {
   private fetchImpl: typeof fetch;
 
   constructor(private readonly options: OpenAiClientOptions) {
-    this.fetchImpl = options.fetch ?? boundFetch;
+    this.fetchImpl = withNetworkRetry(
+      options.fetch ?? boundFetch,
+      options.onNetworkStatus,
+    );
   }
 
   async *complete(
@@ -837,7 +900,10 @@ export class OpenAiResponsesClient implements ChatClient {
   private fetchImpl: typeof fetch;
 
   constructor(private readonly options: OpenAiResponsesClientOptions) {
-    this.fetchImpl = options.fetch ?? boundFetch;
+    this.fetchImpl = withNetworkRetry(
+      options.fetch ?? boundFetch,
+      options.onNetworkStatus,
+    );
   }
 
   async *complete(

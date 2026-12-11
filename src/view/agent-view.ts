@@ -133,6 +133,7 @@ export type AgentStatus =
   | "connecting"
   | "ready"
   | "working"
+  | "reconnecting"
   | "awaiting"
   | "warning"
   | "error";
@@ -768,8 +769,19 @@ export class PulsarAssistantView {
     target: OpenaiLaunchTarget | CursorLaunchTarget,
     signal: AbortSignal,
   ): Promise<ModelInfo[]> {
-    const fetch = createProxyFetch(() =>
-      atom.config.get("pulsar-assistant.proxyUrl"),
+    const fetch = createProxyFetch(
+      () => {
+        if (
+          atom.config.get("pulsar-assistant.proxyEnabled") === false
+        ) {
+          return "";
+        }
+        return atom.config.get("pulsar-assistant.proxyUrl");
+      },
+      () => {
+        const timeout = atom.config.get("pulsar-assistant.timeoutMs");
+        return typeof timeout === "number" ? timeout : 15000;
+      },
     );
     if (target.kind === "openai") {
       return fetchOpenAiModels({
@@ -2087,11 +2099,20 @@ export class PulsarAssistantView {
   private openProxyModal(): void {
     const current =
       atom.config.get<string>("pulsar-assistant.proxyUrl") ?? null;
+    const enabled =
+      atom.config.get("pulsar-assistant.proxyEnabled") !== false;
+    const timeout = atom.config.get("pulsar-assistant.timeoutMs");
+    const timeoutMs =
+      typeof timeout === "number" && timeout >= 1000 ? timeout : 15000;
     ProxyModal.show({
       currentUrl: typeof current === "string" ? current : null,
-      onSave: (url) => {
-        if (url) {
-          atom.config.set("pulsar-assistant.proxyUrl", url);
+      proxyEnabled: enabled,
+      timeoutMs,
+      onSave: (data) => {
+        atom.config.set("pulsar-assistant.proxyEnabled", data.enabled);
+        atom.config.set("pulsar-assistant.timeoutMs", data.timeoutMs);
+        if (data.url) {
+          atom.config.set("pulsar-assistant.proxyUrl", data.url);
         } else {
           atom.config.unset("pulsar-assistant.proxyUrl");
         }
@@ -2361,6 +2382,9 @@ export class PulsarAssistantView {
         break;
       case "status-note":
         this.statusBar.setText(event.text);
+        break;
+      case "connection-status":
+        this.handleConnectionStatus(event.status, event.attempt);
         break;
       case "thought":
         this.currentTurnThought += event.text;
@@ -3084,6 +3108,22 @@ export class PulsarAssistantView {
     this.statusReporter?.report(this, status, this.activeAgentName);
   }
 
+  private handleConnectionStatus(
+    status: "connecting" | "reconnecting" | "connected",
+    attempt?: number,
+  ): void {
+    if (status === "reconnecting") {
+      this.setAgentStatus("reconnecting");
+      this.statusBar.setText(`Reconnect (${attempt ?? 1}/3)\u2026`);
+    } else if (status === "connecting") {
+      this.setAgentStatus("connecting");
+      this.statusBar.setText("Connect\u2026");
+    } else {
+      this.setAgentStatus("working");
+      this.statusBar.clear();
+    }
+  }
+
   private updateInputControls(): void {
     const busy = this.isComposerBusy();
     const noSession = !this.session.sessionId && !this.session.switching;
@@ -3185,8 +3225,19 @@ export class PulsarAssistantView {
     const controller = new AbortController();
     this.balanceFetchController = controller;
     try {
-      const fetch = createProxyFetch(() =>
-        atom.config.get("pulsar-assistant.proxyUrl"),
+      const fetch = createProxyFetch(
+        () => {
+          if (
+            atom.config.get("pulsar-assistant.proxyEnabled") === false
+          ) {
+            return "";
+          }
+          return atom.config.get("pulsar-assistant.proxyUrl");
+        },
+        () => {
+          const timeout = atom.config.get("pulsar-assistant.timeoutMs");
+          return typeof timeout === "number" ? timeout : 15000;
+        },
       );
       const balance = await fetchProviderBalance({
         baseUrl: target.baseUrl,

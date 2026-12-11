@@ -137,6 +137,58 @@ test("write_diff: preserves CRLF line endings for line-range edits", async () =>
   }
 });
 
+test("write_diff: ignores startLine=0/endLine=0 and applies search mode with a note", async () => {
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "tools-line-"));
+  const backend = new PulsarEditorBackend();
+  const host = makeHost(backend);
+  const file = path.join(tmpDir, REL);
+  await backend.writeTextFile(file, "deploy=true\n");
+
+  try {
+    const result = await executeTool(
+      makeCtx(host, tmpDir),
+      "write_diff",
+      JSON.stringify({
+        path: REL,
+        startLine: 0,
+        endLine: 0,
+        search: "deploy=true",
+        replace: "deploy=false",
+      }),
+    );
+    assert.equal(
+      await (await backend.readTextFile(file)).content,
+      "deploy=false\n",
+    );
+    assert.match(result.output, /both 0/i);
+  } finally {
+    fs.rmSync(tmpDir, { recursive: true, force: true });
+  }
+});
+
+test("write_diff: ignores empty search and applies line mode with a note", async () => {
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "tools-line-"));
+  const backend = new PulsarEditorBackend();
+  const host = makeHost(backend);
+  const file = path.join(tmpDir, REL);
+  await backend.writeTextFile(file, "a\nb\nc\n");
+
+  try {
+    const result = await executeTool(
+      makeCtx(host, tmpDir),
+      "write_diff",
+      JSON.stringify({ path: REL, startLine: 2, search: "", replace: "B" }),
+    );
+    assert.equal(
+      await (await backend.readTextFile(file)).content,
+      "a\nB\nc\n",
+    );
+    assert.match(result.output, /empty string/i);
+  } finally {
+    fs.rmSync(tmpDir, { recursive: true, force: true });
+  }
+});
+
 test("write_file: full content overwrites the file", async () => {
   const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "tools-line-"));
   const backend = new PulsarEditorBackend();

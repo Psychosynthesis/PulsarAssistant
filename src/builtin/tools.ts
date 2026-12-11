@@ -456,6 +456,10 @@ export type BuiltinHost = {
   recordFileRead?: (path: string) => Promise<void>;
   onStatusNote?: (note: string) => void;
   onThought?: (thought: string) => void;
+  onConnectionStatus?: (
+    status: "connecting" | "reconnecting" | "connected",
+    attempt?: number,
+  ) => void;
 };
 
 /**
@@ -1031,12 +1035,42 @@ async function writeDiffTool(
     throw new Error("write_diff received conflicting `replace` and `content` values.");
   }
   const replaceText = replacement ?? content!;
-  const startLine = intArg(args, "startLine");
-  const endLine = intArg(args, "endLine");
-  const search = stringArg(args, "search") ?? stringArg(args, "searchText");
-  const hasStartLine = args.startLine != null;
-  const hasEndLine = args.endLine != null;
-  const hasSearch = args.search != null || args.searchText != null;
+
+  let startLine = intArg(args, "startLine");
+  let endLine = intArg(args, "endLine");
+  let search = stringArg(args, "search") ?? stringArg(args, "searchText");
+  let hasStartLine = args.startLine != null;
+  let hasEndLine = args.endLine != null;
+  let hasSearch = args.search != null || args.searchText != null;
+
+  // Some models send degenerate selectors instead of omitting them. Treat
+  // them as absent and tell the model, so it self-corrects instead of
+  // retrying the same invalid arguments forever.
+  const notes: string[] = [];
+  if (hasStartLine && hasEndLine && startLine === 0 && endLine === 0) {
+    hasStartLine = false;
+    hasEndLine = false;
+    startLine = undefined;
+    endLine = undefined;
+    notes.push(
+      "`startLine` and `endLine` were both 0, which is not a valid line range, so they were ignored; line numbers are 1-based.",
+    );
+  }
+  if (hasSearch && search === "") {
+    // An empty `search` is only forgiven when a usable line range remains to
+    // fall back to. Without one it is an error, not a silent no-op.
+    if (hasStartLine) {
+      hasSearch = false;
+      search = undefined;
+      notes.push(
+        "`search` was an empty string and was ignored; pass a non-empty `search`, or use `startLine`/`endLine` (1-based) instead.",
+      );
+    } else {
+      throw new Error(
+        "write_diff `search` must not be empty (no valid `startLine`/`endLine` range was provided).",
+      );
+    }
+  }
 
   if (hasSearch && (hasStartLine || hasEndLine)) {
     throw new Error("write_diff cannot combine `search` with `startLine` or `endLine`; choose one mode.");
@@ -1088,9 +1122,6 @@ async function writeDiffTool(
     newContent = combined.join(eol);
     summary = `Replaced lines ${startLine}-${safeEndLine} in ${filePath}`;
   } else if (search !== undefined) {
-    if (search.length === 0) {
-      throw new Error("write_diff `search` must not be empty.");
-    }
     const replaceAll = args.all === true;
     const res = robustReplace(oldText, search, replaceText, replaceAll);
     newContent = res.newContent;
@@ -1106,8 +1137,10 @@ async function writeDiffTool(
     path: filePath,
     content: newContent,
   });
+  const output =
+    notes.length > 0 ? `${summary}\nNote: ${notes.join(" ")}` : summary;
   return {
-    output: summary,
+    output,
     content: [
       { type: "diff", path: filePath, oldText, newText: newContent },
     ],

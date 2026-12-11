@@ -9,7 +9,7 @@ export const AUTH_REQUIRED_CODE = -32000;
 export const MAX_TOOL_ITERATIONS = 300; // This is default
 export const DEFAULT_TOOL_CALL_DELAY_MS = 800;
 export const PINNED_FILES_LIMIT = 6;
-export const PINNED_FILE_MAX_LINES = 2000;
+export const PINNED_FILE_MAX_LINES = 900;
 export const DEFAULT_AUTO_PIN_THRESHOLD = 3;
 
 /**
@@ -20,7 +20,7 @@ export const DEFAULT_AUTO_PIN_THRESHOLD = 3;
  * compacted; assistant tool-call arguments are never rewritten.
  * Set to 0 to disable automatic compaction.
  */
-export const TOOL_OUTPUT_COMPACT_INTERVAL = 80;
+export const TOOL_OUTPUT_COMPACT_INTERVAL = 160;
 
 export const HOST_CONTEXT_START = "<pulsar-assistant-host-context>";
 export const HOST_CONTEXT_END = "</pulsar-assistant-host-context>";

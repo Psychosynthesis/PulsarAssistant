@@ -482,6 +482,33 @@ export class ProjectFileTree {
     return this.tree.search(posixRelPath)?.reads ?? 0;
   }
 
+  /** Resets the read counter for a single file to zero. */
+  resetReadCount(posixRelPath: string): boolean {
+    const existing = this.tree.search(posixRelPath);
+    if (!existing) return false;
+    this.tree.insert(posixRelPath, {
+      size: existing.size,
+      mtime: existing.mtime,
+      isDirectory: existing.isDirectory,
+      reads: 0,
+    });
+    this.updatedAt = Date.now();
+    return true;
+  }
+
+  /** Resets the read counter of every indexed file to zero. */
+  resetAllReadCounts(): void {
+    for (const entry of this.tree.entries()) {
+      this.tree.insert(entry.key, {
+        size: entry.value.size,
+        mtime: entry.value.mtime,
+        isDirectory: entry.value.isDirectory,
+        reads: 0,
+      });
+    }
+    this.updatedAt = Date.now();
+  }
+
   remove(posixRelPath: string): boolean {
     const res = this.tree.delete(posixRelPath);
     if (res) this.updatedAt = Date.now();
