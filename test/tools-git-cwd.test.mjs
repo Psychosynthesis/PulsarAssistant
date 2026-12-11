@@ -55,17 +55,41 @@ test("git cwd selects a nested repository and defaults to the project root", asy
   }
 });
 
-test("git cwd rejects traversal, absolute outside paths, invalid types, and -C", async () => {
+test("git cwd rejects traversal, invalid types, and -C", async () => {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), "pulsar-git-cwd-"));
   const outside = fs.mkdtempSync(path.join(os.tmpdir(), "pulsar-git-outside-"));
   const ctx = makeContext(root);
   try {
-    for (const cwd of [path.join("..", path.basename(outside)), outside, "", null, 123]) {
+    for (const cwd of [path.join("..", path.basename(outside)), "", null, 123]) {
       assert.throws(() => describeToolCall("git", args(cwd, "status"), ctx));
       await assert.rejects(executeTool(ctx, "git", args(cwd, "status")));
     }
     assert.throws(() => describeToolCall("git", args(".", "-C repo status"), ctx), /-C.*not allowed/);
     await assert.rejects(executeTool(ctx, "git", args(".", "-C repo status")), /-C.*not allowed/);
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true });
+    fs.rmSync(outside, { recursive: true, force: true });
+  }
+});
+
+test("git cwd never uses an absolute outside path", async () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), "pulsar-git-cwd-"));
+  const outside = fs.mkdtempSync(path.join(os.tmpdir(), "pulsar-git-outside-"));
+  const ctx = makeContext(root);
+  try {
+    makeRepository(outside);
+    if (process.platform === "win32") {
+      assert.throws(() => describeToolCall("git", args(outside), ctx), /outside the project/i);
+      await assert.rejects(executeTool(ctx, "git", args(outside)), /outside the project/i);
+    } else {
+      // POSIX paths outside the root are interpreted as project-relative.
+      const inside = path.join(root, outside.slice(path.parse(outside).root.length));
+      makeRepository(inside);
+      assert.equal(describeToolCall("git", args(outside), ctx).rawInput.cwd, inside);
+      const result = await executeTool(ctx, "git", args(outside));
+      assert.match(result.output, /^exit 0\n/);
+      assert.equal(fs.realpathSync(result.output.split("\n")[1]), fs.realpathSync(inside));
+    }
   } finally {
     fs.rmSync(root, { recursive: true, force: true });
     fs.rmSync(outside, { recursive: true, force: true });
